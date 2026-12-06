@@ -37,6 +37,23 @@
 - **加载动画**：流畅的交互反馈和视觉效果
 - **实时天气**：显示当前城市温度和天气状况，点击查看3天天气预报，支持城市切换和智能定位
 
+## 天气组件说明（2026.12.08起）
+
+天气组件**默认不需要任何 API Key**，开箱即用：
+
+| 功能 | 首选 | 备用（按顺序，单个源 5 秒超时） |
+|---|---|---|
+| IP 定位 | Cloudflare `request.cf`（免费、无外部请求） | ipwho.is → 高德 → 腾讯 |
+| 当前天气 + 3 天预报 | Open-Meteo（免费、无需 Key、全球覆盖） | 和风天气 |
+| 城市搜索 | Open-Meteo Geocoding | 和风天气 GeoAPI |
+
+可选环境变量（不配置也能正常使用）：
+
+- `WEATHER_API_KEY` / `WEATHER_API_HOST`：启用和风天气作为备用源（在 [和风天气控制台](https://console.qweather.com/setting) 获取 API Key 和 API Host）
+- `AMAP_API_KEY`：启用高德 IP 定位（国内城市级更准）
+- `TENCENT_MAP_KEY`：启用腾讯位置服务 IP 定位
+
+> 说明：定位优先使用 Cloudflare 自带的地理信息，不经过第三方；每个备用源 5 秒超时，自动切换下一个。
 
 #### 演示站点：  https://demo.usgk.dpdns.org   备用网址：https://demo.linuxdo.nyc.mn   密码：admin
 
@@ -70,21 +87,3 @@
 
 #### 5. 添加域名
 ![image](https://github.com/user-attachments/assets/4f23eab6-e94c-49b1-9198-3c8e05dffa8a)
-
-## 天气组件说明（2026.12 起）
-
-天气组件**默认不需要任何 API Key**，开箱即用：
-
-| 功能 | 首选 | 备用（按顺序，单个源 5 秒超时） |
-|---|---|---|
-| IP 定位 | Cloudflare `request.cf`（免费、无外部请求） | ipwho.is → 高德 → 腾讯 |
-| 当前天气 + 3 天预报 | Open-Meteo（免费、无需 Key、全球覆盖） | 和风天气 |
-| 城市搜索 | Open-Meteo Geocoding | 和风天气 GeoAPI |
-
-可选环境变量（不配置也能正常使用）：
-
-- `WEATHER_API_KEY` / `WEATHER_API_HOST`：启用和风天气作为备用源（在 [和风天气控制台](https://console.qweather.com/setting) 获取 API Key 和 API Host）
-- `AMAP_API_KEY`：启用高德 IP 定位（国内城市级更准）
-- `TENCENT_MAP_KEY`：启用腾讯位置服务 IP 定位
-
-> 说明：定位优先使用 Cloudflare 自带的地理信息，不经过第三方；每个备用源 5 秒超时，自动切换下一个。
