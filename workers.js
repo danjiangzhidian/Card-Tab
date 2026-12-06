@@ -372,7 +372,8 @@ const HTML_CONTENT = `
         font-size: 18px;
     }
 
-    .login-modal input {
+    .login-modal input,
+    .login-modal select {
         width: 100%;
         margin-bottom: 15px;
         padding: 10px;
@@ -381,12 +382,26 @@ const HTML_CONTENT = `
         font-size: 14px;
         transition: all 0.3s ease;
         box-sizing: border-box;
+        font-family: inherit;
     }
 
-    .login-modal input:focus {
+    .login-modal input:focus,
+    .login-modal select:focus {
         border-color: #43b883;
         box-shadow: 0 0 0 2px rgba(67, 184, 131, 0.2);
         outline: none;
+    }
+
+    .login-modal select {
+        cursor: pointer;
+        background-color: white;
+    }
+
+    .login-modal label.login-field-label {
+        display: block;
+        margin: -5px 0 6px 0;
+        font-size: 13px;
+        color: #666;
     }
 
     .login-modal-buttons {
@@ -428,10 +443,20 @@ const HTML_CONTENT = `
         color: #e3e3e3;
     }
 
-    body.dark-theme .login-modal input {
+    body.dark-theme .login-modal input,
+    body.dark-theme .login-modal select {
         background-color: #323642;
         color: #e3e3e3;
         border-color: #444;
+    }
+
+    body.dark-theme .login-modal select option {
+        background-color: #323642;
+        color: #e3e3e3;
+    }
+
+    body.dark-theme .login-modal label.login-field-label {
+        color: #9aa0ab;
     }
 
     /* 悬浮提示样式 */
@@ -2138,6 +2163,15 @@ const HTML_CONTENT = `
             <div class="login-modal-content">
                 <h3>登录</h3>
                 <input type="password" id="login-password" placeholder="请输入密码">
+                <label class="login-field-label" for="login-expiry">登录有效期</label>
+                <select id="login-expiry" aria-label="登录有效期">
+                    <option value="15">15 分钟</option>
+                    <option value="60">1 小时</option>
+                    <option value="1440" selected>1 天</option>
+                    <option value="10080">7 天</option>
+                    <option value="43200">30 天</option>
+                    <option value="-1">永久保持登录</option>
+                </select>
                 <div class="login-modal-buttons">
                     <button class="cancel" onclick="hideLoginModal()">取消</button>
                     <button onclick="performLogin()">确定</button>
@@ -3397,6 +3431,39 @@ const HTML_CONTENT = `
         logAction('重新加载卡片（管理员模式）');
     }
 
+    // 登录有效期（单位：分钟，-1 表示永久保持登录）
+    const LOGIN_EXPIRY_OPTIONS = [15, 60, 1440, 10080, 43200, -1];
+    const DEFAULT_LOGIN_EXPIRY = 1440;
+    const LOGIN_EXPIRY_STORAGE_KEY = 'cardtab_login_expiry';
+
+    // 读取有效期下拉列表当前选中的值（非法值回退到默认值）
+    function getSelectedLoginExpiry() {
+        const select = document.getElementById('login-expiry');
+        const selected = select ? parseInt(select.value, 10) : DEFAULT_LOGIN_EXPIRY;
+        return LOGIN_EXPIRY_OPTIONS.includes(selected) ? selected : DEFAULT_LOGIN_EXPIRY;
+    }
+
+    // 回填上次选择的有效期
+    function restoreLoginExpiry() {
+        const select = document.getElementById('login-expiry');
+        if (!select) return;
+        const saved = parseInt(localStorage.getItem(LOGIN_EXPIRY_STORAGE_KEY), 10);
+        select.value = String(LOGIN_EXPIRY_OPTIONS.includes(saved) ? saved : DEFAULT_LOGIN_EXPIRY);
+    }
+
+    // 有效期展示文案
+    function formatLoginExpiry(minutes) {
+        switch (minutes) {
+            case 15: return '15 分钟';
+            case 60: return '1 小时';
+            case 1440: return '1 天';
+            case 10080: return '7 天';
+            case 43200: return '30 天';
+            case -1: return '永久';
+            default: return minutes + ' 分钟';
+        }
+    }
+
     // 处理登录按钮点击
     async function handleLoginClick() {
         if (isLoggedIn) {
@@ -3413,6 +3480,7 @@ const HTML_CONTENT = `
 
     // 显示登录弹窗
     function showLoginModal() {
+        restoreLoginExpiry();
         document.getElementById('login-modal').style.display = 'flex';
         document.getElementById('login-password').focus();
     }
@@ -3431,17 +3499,22 @@ const HTML_CONTENT = `
             return;
         }
 
+        const expiryMinutes = getSelectedLoginExpiry();
+
         try {
-            const result = await verifyPassword(password);
+            const result = await verifyPassword(password, expiryMinutes);
             if (result.valid) {
                 isLoggedIn = true;
                 localStorage.setItem('authToken', result.token);
+                localStorage.setItem(LOGIN_EXPIRY_STORAGE_KEY, String(expiryMinutes));
                 console.log('Token saved:', result.token);
                 loadLinks();
                 hideLoginModal();
                 updateLoginButton();
-                await customAlert('登录成功！', '登录');
-                logAction('登录成功');
+                // 以服务端返回的有效期为准（服务端会做白名单校验）
+                const appliedExpiry = typeof result.expiryMinutes === 'number' ? result.expiryMinutes : expiryMinutes;
+                await customAlert('登录成功！当前登录有效期：' + formatLoginExpiry(appliedExpiry), '登录');
+                logAction('登录成功', { expiryMinutes: appliedExpiry });
             } else {
                 await customAlert('密码错误', '登录失败');
                 logAction('登录失败', { reason: result.error || '密码错误' });
@@ -3910,11 +3983,16 @@ const HTML_CONTENT = `
     }
 
     // 验证密码
-    async function verifyPassword(inputPassword) {
+    async function verifyPassword(inputPassword, expiryMinutes) {
+        const payload = { password: inputPassword };
+        // 只有合法数值才提交，服务端会再做一次白名单校验
+        if (typeof expiryMinutes === 'number' && LOGIN_EXPIRY_OPTIONS.includes(expiryMinutes)) {
+            payload.expiryMinutes = expiryMinutes;
+        }
         const response = await fetch('/api/verifyPassword', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: inputPassword }),
+            body: JSON.stringify(payload),
         });
         const result = await response.json();
         return result;
